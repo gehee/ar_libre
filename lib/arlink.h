@@ -101,6 +101,12 @@ int arlink_request(uint32_t request_code, const void *in, uint32_t inlen, void *
 // gets only the payload). Replaces any callback set for that event.
 typedef void (*arlink_event_cb)(const uint8_t *data, uint32_t len, void *user);
 int arlink_subscribe(int event, arlink_event_cb cb, void *user);
+// A request without a reply: sent, not waited for.
+int arlink_post(uint32_t request_code, const void *in, uint32_t inlen);
+// The heartbeat's period in ms (120 by default); 0 sends none.
+void arlink_set_heartbeat(int ms);
+// The open frame pipe's descriptor (/dev/arlinkN), -1 when not connected.
+int arlink_devfd(void);
 
 #ifdef __cplusplus
 }
