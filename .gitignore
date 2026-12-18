@@ -11,5 +11,6 @@ modules.order
 .tmp_versions/
 # library build
 *.so
+lib/fakechip_test
 __pycache__/
 *.pyc

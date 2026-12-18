@@ -131,6 +131,7 @@ static volatile int running;
 static int dev_gone;                     // see device_gone()
 static pthread_t rd_thread, hb_thread;
 static int hb_started;                   // hb_thread exists, to be joined
+static int hb_ms = 120;                  // the heartbeat's period, 0 none (arlink_set_heartbeat)
 #define RD_BUF_SIZE (1 << 18)
 static uint8_t *rd_buf;                  // the reader's, freed once it is joined
 static pthread_mutex_t tx_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -480,11 +481,13 @@ static void *reader(void *arg) {
     return NULL;
 }
 
+// Off (0), it looks again every 200 ms whether it is wanted.
 static void *heartbeat(void *arg) {
     (void)arg;
     while (running && !gone()) {
-        send_frame((uint32_t)DOM_LINK << 24 | 2, 0, NULL, 0);
-        usleep(120000);
+        int ms = __atomic_load_n(&hb_ms, __ATOMIC_RELAXED);
+        if (ms > 0) send_frame((uint32_t)DOM_LINK << 24 | 2, 0, NULL, 0);
+        usleep((useconds_t)(ms > 0 ? ms : 200) * 1000);
     }
     return NULL;
 }
@@ -1205,6 +1208,20 @@ API int arlink_request(uint32_t request_code, const void *in, uint32_t inlen, vo
     return r ? r : sta;
 }
 
+// Sent like any request, but no slot is taken and nothing waits: whatever
+// the chip answers is dropped. For requests sent many times a second whose
+// reply nobody needs.
+API int arlink_post(uint32_t request_code, const void *in, uint32_t inlen) {
+    return send_frame(request_code, 0, in, inlen);
+}
+
+// Every echo of the heartbeat takes an entry of the chip's USB send queue: a
+// program reading a stream the chip sends back to back (the analog receiver's
+// samples) slows it down or turns it off. Kept across connects.
+API void arlink_set_heartbeat(int ms) {
+    __atomic_store_n(&hb_ms, ms, __ATOMIC_RELAXED);
+}
+
 API int arlink_subscribe(int event, arlink_event_cb cb, void *user) {
     if (event < 0 || event >= MAX_EVENTS) return -1;
     pthread_mutex_lock(&st_lock);
@@ -1230,4 +1247,10 @@ API int arlink_socket_read_now(int sockfd, void *buf, uint32_t len) {
 API int arlink_socket_poll_fd(int sockfd) {
     if (sockfd < 0 || sockfd >= MAX_SOCKETS || !socks[sockfd].used) return -1;
     return socks[sockfd].sfd;
+}
+
+// For a program that attaches a socket file of its own on arlink.ko
+// (ARLINK_IOC_SOCK_ATTACH) to the device the library has open.
+API int arlink_devfd(void) {
+    return devfd;
 }

@@ -11,7 +11,13 @@ all: $(LIB)
 $(LIB): arlink.c arlink.h ioctl_sizes.inc
 	$(CC) $(CFLAGS) -shared -Wl,-soname,$(LIB) -o $@ arlink.c -pthread
 
-clean:
-	rm -f $(LIB)
+# The library against a stand-in chip on a pty (fakechip_test.c), on the
+# build machine.
+test: $(LIB) fakechip_test.c
+	$(CC) -O2 -Wall -Wextra -pthread -o fakechip_test fakechip_test.c ./$(LIB)
+	LD_LIBRARY_PATH=. ./fakechip_test
 
-.PHONY: all clean
+clean:
+	rm -f $(LIB) fakechip_test
+
+.PHONY: all clean test
