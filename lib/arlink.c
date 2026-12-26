@@ -1167,6 +1167,42 @@ API int arlink_socket_write_nowait(int sockfd, const void *buf, uint32_t len, in
     return done ? (int)done : -1;
 }
 
+// All of buf in writes sent back to back, none of their replies waited for:
+// the socket's next write (or its close) collects them, waiting for them
+// first if they have not come. On the Ascent GT Pro 4W's SDIO a 12 KB slice's
+// two writes took 4.0 ms with their replies, 1.6 of them the replies alone,
+// which the chip sends one at a time, each read off it in turn (2026-12-25).
+// *short_before: the bytes of the last such call that the chip did not take.
+// Only for a chip that queues what one call sends (Open8030's air unit: five
+// writes); more than a window of writes waits for the first window's replies.
+API int arlink_socket_write_ahead(int sockfd, const void *buf, uint32_t len, int timeout_ms,
+                                  uint32_t *short_before) {
+    if (short_before) *short_before = 0;
+    if (sockfd < 0 || sockfd >= MAX_SOCKETS || !socks[sockfd].used) return -1;
+    struct sock *s = &socks[sockfd];
+    const uint8_t *p = buf;
+    struct timespec dl;
+    pthread_mutex_lock(&s->wm);
+    if (s->nbatch) {
+        const uint32_t due = s->batch[s->nbatch - 1].at + s->batch[s->nbatch - 1].len;
+        deadline_in(&dl, timeout_ms);
+        const uint32_t took = batch_collect(sockfd, &dl);
+        if (short_before) *short_before = due - took;
+    }
+    uint32_t done = 0;
+    while (done < len) {
+        const uint32_t sent = batch_send(s, p + done, len - done);
+        if (!sent) break;
+        done += sent;
+        if (done == len) break;                  // these replies: the next call's
+        deadline_in(&dl, timeout_ms);
+        const uint32_t took = batch_collect(sockfd, &dl);
+        if (took < sent) { done -= sent - took; break; }
+    }
+    pthread_mutex_unlock(&s->wm);
+    return done ? (int)done : -1;
+}
+
 API int arlink_socket_on_write(int sockfd, arlink_write_cb cb, void *user) {
     if (sockfd < 0 || sockfd >= MAX_SOCKETS || !socks[sockfd].used) return -1;
     socks[sockfd].wcb = cb;

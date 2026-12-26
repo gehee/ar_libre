@@ -81,6 +81,16 @@ int arlink_socket_write_all(int sockfd, const void *buf, uint32_t len, int timeo
 // reply (the chip's send queue is one write deep: a write sent sooner is
 // refused).
 int arlink_socket_write_nowait(int sockfd, const void *buf, uint32_t len, int timeout_ms);
+// All of buf in writes sent back to back, none of their replies waited for:
+// returns once they are sent (len; fewer, or -1, if the bus did not take a
+// write). The socket's next write or its close collects the replies, waiting
+// for them first if need be, and *short_before (if not NULL) is then the bytes
+// of the last such call that the chip refused or did not answer for. Only for
+// a chip that queues what one call sends: Open8030's air unit takes five
+// writes, the stock firmware one. A call of more than eight writes waits for
+// the replies to each eight but the last.
+int arlink_socket_write_ahead(int sockfd, const void *buf, uint32_t len, int timeout_ms,
+                              uint32_t *short_before);
 // Told, from the socket's own writing thread, of each write's reply as the
 // next write (or close) collects it: the bytes the write carried; the bytes
 // the chip took, or a negative status (the chip's refusal: -263 its send
